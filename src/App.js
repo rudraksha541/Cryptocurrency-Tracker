@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
+import TrendChart from "./TrendChart";
 import "./App.css";
 
 const API_URL = "https://openapiv1.coinstats.app/coins?";
@@ -65,6 +66,8 @@ function App() {
   const [filter, setFilter] = useState("all");
   const [sortBy, setSortBy] = useState({ key: "rank", dir: "asc" });
   const [lastUpdated, setLastUpdated] = useState("");
+  const [selectedId, setSelectedId] = useState(null);
+  const chartRef = useRef(null);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -81,6 +84,9 @@ function App() {
       const res = await axios.get(API_URL, { headers: API_HEADERS });
       const list = Array.isArray(res?.data?.result) ? res.data.result : [];
       setCurrency(list);
+      if (list.length > 0) {
+        setSelectedId((prev) => prev || list[0].id);
+      }
       setLastUpdated(
         new Date().toLocaleTimeString([], {
           hour: "2-digit",
@@ -115,6 +121,19 @@ function App() {
   }, [currency]);
 
   const topThree = useMemo(() => currency.slice(0, 3), [currency]);
+
+  const selectedCoin = useMemo(() => {
+    if (!currency.length) return null;
+    return currency.find((c) => c.id === selectedId) || currency[0];
+  }, [currency, selectedId]);
+
+  const handleSelectCoin = (coin, shouldScroll = false) => {
+    if (!coin?.id) return;
+    setSelectedId(coin.id);
+    if (shouldScroll && chartRef.current) {
+      chartRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  };
 
   const handleSort = (key) => {
     setSortBy((prev) =>
@@ -274,35 +293,47 @@ function App() {
         {/* Top 3 Spotlight Cards */}
         {!loading && topThree.length > 0 && (
           <section className="spotlight-grid" aria-label="Top cryptocurrencies">
-            {topThree.map((coin) => (
-              <a
-                key={coin.id || coin.symbol}
-                href={coin.websiteUrl || "#"}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="spotlight-card"
-              >
-                <div className="spotlight-card__top">
-                  <div className="coin-identity">
-                    <img src={coin.icon} alt={`${coin.name} logo`} className="coin-icon coin-icon--lg" />
-                    <div>
-                      <div className="coin-name">{coin.name}</div>
-                      <div className="coin-symbol">
-                        #{coin.rank} · {coin.symbol}
+            {topThree.map((coin) => {
+              const isSelected = selectedCoin?.id === coin.id;
+              return (
+                <button
+                  key={coin.id || coin.symbol}
+                  type="button"
+                  onClick={() => handleSelectCoin(coin, false)}
+                  className={`spotlight-card ${isSelected ? "is-selected" : ""}`}
+                >
+                  <div className="spotlight-card__top">
+                    <div className="coin-identity">
+                      <img src={coin.icon} alt={`${coin.name} logo`} className="coin-icon coin-icon--lg" />
+                      <div style={{ textAlign: "left" }}>
+                        <div className="coin-name">{coin.name}</div>
+                        <div className="coin-symbol">
+                          #{coin.rank} · {coin.symbol}
+                        </div>
                       </div>
                     </div>
+                    <ChangePill value={Number(coin.priceChange1d)} />
                   </div>
-                  <ChangePill value={Number(coin.priceChange1d)} />
-                </div>
-                <div className="spotlight-card__bottom">
-                  <div className="spotlight-price">{formatPrice(Number(coin.price))}</div>
-                  <div className="spotlight-mcap">
-                    MCap {formatCompactCurrency(Number(coin.marketCap))}
+                  <div className="spotlight-card__bottom">
+                    <div className="spotlight-price">{formatPrice(Number(coin.price))}</div>
+                    <div className="spotlight-mcap">
+                      MCap {formatCompactCurrency(Number(coin.marketCap))}
+                    </div>
                   </div>
-                </div>
-              </a>
-            ))}
+                </button>
+              );
+            })}
           </section>
+        )}
+
+        {/* Interactive Price Trend Chart */}
+        {!loading && selectedCoin && (
+          <TrendChart
+            coin={selectedCoin}
+            apiHeaders={API_HEADERS}
+            formatPrice={formatPrice}
+            chartRef={chartRef}
+          />
         )}
 
         {/* Controls Bar */}
@@ -415,47 +446,52 @@ function App() {
                       </td>
                     </tr>
                   ) : (
-                    filteredCoins.map((val) => (
-                      <tr key={val.id || `${val.rank}-${val.symbol}`}>
-                        <td className="col-rank">{val.rank}</td>
-                        <td className="col-name">
-                          <a
-                            href={val.websiteUrl || "#"}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="coin-link"
-                          >
-                            <img
-                              src={val.icon}
-                              alt={`${val.name} icon`}
-                              className="coin-icon"
-                              loading="lazy"
-                            />
-                            <div className="coin-meta">
-                              <span className="coin-meta__name">{val.name}</span>
-                              <span className="coin-meta__symbol">{val.symbol}</span>
+                    filteredCoins.map((val) => {
+                      const isSelected = selectedCoin?.id === val.id;
+                      return (
+                        <tr
+                          key={val.id || `${val.rank}-${val.symbol}`}
+                          className={`coin-row ${isSelected ? "is-selected" : ""}`}
+                          onClick={() => handleSelectCoin(val, true)}
+                        >
+                          <td className="col-rank">{val.rank}</td>
+                          <td className="col-name">
+                            <div className="coin-link">
+                              <img
+                                src={val.icon}
+                                alt={`${val.name} icon`}
+                                className="coin-icon"
+                                loading="lazy"
+                              />
+                              <div className="coin-meta">
+                                <span className="coin-meta__name">{val.name}</span>
+                                <span className="coin-meta__symbol">
+                                  {val.symbol}
+                                  {isSelected ? " · Viewing chart" : ""}
+                                </span>
+                              </div>
                             </div>
-                          </a>
-                        </td>
-                        <td className="col-num price-cell">{formatPrice(Number(val.price))}</td>
-                        <td className="col-num">
-                          <ChangePill value={Number(val.priceChange1h)} />
-                        </td>
-                        <td className="col-num">
-                          <ChangePill value={Number(val.priceChange1d)} />
-                        </td>
-                        <td className="col-num muted-num">
-                          {formatCompactCurrency(Number(val.marketCap))}
-                        </td>
-                        <td className="col-num muted-num">
-                          {formatCompactCurrency(Number(val.volume))}
-                        </td>
-                        <td className="col-num col-supply muted-num">
-                          {formatCompactNumber(Number(val.availableSupply))}{" "}
-                          <span className="supply-sym">{val.symbol}</span>
-                        </td>
-                      </tr>
-                    ))
+                          </td>
+                          <td className="col-num price-cell">{formatPrice(Number(val.price))}</td>
+                          <td className="col-num">
+                            <ChangePill value={Number(val.priceChange1h)} />
+                          </td>
+                          <td className="col-num">
+                            <ChangePill value={Number(val.priceChange1d)} />
+                          </td>
+                          <td className="col-num muted-num">
+                            {formatCompactCurrency(Number(val.marketCap))}
+                          </td>
+                          <td className="col-num muted-num">
+                            {formatCompactCurrency(Number(val.volume))}
+                          </td>
+                          <td className="col-num col-supply muted-num">
+                            {formatCompactNumber(Number(val.availableSupply))}{" "}
+                            <span className="supply-sym">{val.symbol}</span>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
